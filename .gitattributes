@@ -1,0 +1,8 @@
+* text=auto
+*.cs text diff=csharp
+*.unity -text
+*.asset -text
+*.unityweb binary
+*.fbx binary
+*.png binary
+*.exr binary

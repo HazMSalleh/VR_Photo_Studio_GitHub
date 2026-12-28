@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VR Photography Studio</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0d1220; overflow: hidden; font-family: system-ui, sans-serif; color: #dce8ff; }
+    #unity-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+    #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: #0d1220; text-align: center; padding: 24px; }
+    #loading h1 { margin: 0; font-size: 28px; font-weight: 600; }
+    #loading p { margin: 0; font-size: 15px; opacity: .8; max-width: 460px; line-height: 1.5; }
+    #track { width: 300px; max-width: 80vw; height: 8px; border-radius: 4px; background: #26304a; overflow: hidden; }
+    #bar { width: 0; height: 100%; background: #4d8dff; transition: width .2s; }
+  </style>
+</head>
+<body>
+  <canvas id="unity-canvas" tabindex="-1"></canvas>
+  <div id="loading">
+    <h1>VR Photography Studio</h1>
+    <div id="track"><div id="bar"></div></div>
+    <p id="message">Loading the studio. The first visit can take a minute.</p>
+  </div>
+  <script>
+    var canvas = document.getElementById("unity-canvas");
+    var loading = document.getElementById("loading");
+    var bar = document.getElementById("bar");
+    var message = document.getElementById("message");
+    function fail(text) { document.getElementById("track").style.display = "none"; loading.style.display = "flex"; message.textContent = text; }
+
+    if (/iPhone|iPad|Android/i.test(navigator.userAgent)) {
+      fail("Please open this page on a laptop or desktop computer. The studio needs a mouse and a keyboard.");
+    } else if (!document.createElement("canvas").getContext("webgl2")) {
+      fail("This browser cannot show 3D graphics (WebGL 2). Please use the latest Chrome or Edge and turn on hardware acceleration.");
+    } else {
+      var script = document.createElement("script");
+      script.src = "Build/{{{ LOADER_FILENAME }}}";
+      script.onerror = function () { fail("The studio could not be loaded. Check your connection and refresh the page."); };
+      script.onload = function () {
+        createUnityInstance(canvas, {
+          dataUrl: "Build/{{{ DATA_FILENAME }}}",
+          frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
+#if USE_WASM
+          codeUrl: "Build/{{{ CODE_FILENAME }}}",
+#endif
+          streamingAssetsUrl: "StreamingAssets",
+          companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+          productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+          productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}}
+        }, function (progress) { bar.style.width = Math.round(progress * 100) + "%"; })
+          .then(function () { loading.style.display = "none"; canvas.focus(); })
+          .catch(function (error) { fail("The studio could not start: " + error); });
+      };
+      document.body.appendChild(script);
+    }
+  </script>
+</body>
+</html>
