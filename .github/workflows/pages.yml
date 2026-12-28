@@ -1,0 +1,44 @@
+# Publishes the ready-made web build (WebBuild/) to GitHub Pages.
+# Before the first run: Settings > Pages > Source > GitHub Actions.
+name: Deploy web version to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "WebBuild/**"
+      - ".github/workflows/pages.yml"
+  # Also allows a manual run from the Actions tab.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; never cancel one that is already running.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload WebBuild
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: WebBuild
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
