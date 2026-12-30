@@ -30,8 +30,7 @@ public class StudioPanelUI : MonoBehaviour
         room = StudioRoom.Instance;
         props = StudioPropManager.Instance;
         var page = (RectTransform)transform;
-        var v = UIKit.VBox(page, 8, 14);
-        v.childAlignment = TextAnchor.UpperLeft;
+        UIKit.VBox(page, 8, 14).childAlignment = TextAnchor.UpperLeft;
 
         UIKit.HeaderWithButton(page, "Studio", "Reset", () =>
         {
@@ -61,7 +60,7 @@ public class StudioPanelUI : MonoBehaviour
         UIKit.Header(page, "Accessories");
         UIKit.Segmented(page, "AddProp", StudioProp.KindNames.Select(n => "+ " + n).ToList(), i => props?.Add((StudioProp.Kind)i), 36, 2, 15);
         propList = UIKit.Rect("PropList", page);
-        var g = propList.gameObject.AddComponent<GridLayoutGroup>();
+        var g = SceneUI.Need<GridLayoutGroup>(propList.gameObject);
         g.cellSize = new Vector2(118, 34);
         g.spacing = new Vector2(6, 6);
         g.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
@@ -158,7 +157,8 @@ public class StudioPanelUI : MonoBehaviour
                 listed.Add(p);
             }
             int rows = Mathf.CeilToInt(listed.Count / 3f);
-            UIKit.Layout(propList.gameObject, rows == 0 ? 0 : rows * 34 + (rows - 1) * 6);
+            var le = SceneUI.Need<LayoutElement>(propList.gameObject);
+            le.preferredHeight = le.minHeight = rows == 0 ? 0 : rows * 34 + (rows - 1) * 6;
         }
         for (int i = 0; i < listed.Count; i++)
         {

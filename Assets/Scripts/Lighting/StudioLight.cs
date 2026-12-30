@@ -184,7 +184,7 @@ public class StudioLight : MonoBehaviour
         // Front face glows with the light's colour and power
         Color glow = EmittedColor * Mathf.Lerp(0.6f, 2.2f, powerIndex / 6f);
         if (modifier == LightModifier.HoneycombGrid) glow *= 0.6f;
-        foreach (var r in faces) r.material.SetColor("_BaseColor", glow);
+        foreach (var r in faces) OwnMaterial(r).SetColor("_BaseColor", glow);
     }
 
     // ------------------------------------------------------------ selection highlight
@@ -192,7 +192,17 @@ public class StudioLight : MonoBehaviour
     {
         ring.enabled = on;
         ring.startColor = ring.endColor = color;
-        if (ring.material != null) ring.material.SetColor("_BaseColor", color);
+        var m = OwnMaterial(ring);
+        if (m != null) m.SetColor("_BaseColor", color);
+    }
+
+    /// <summary>This renderer's own material copy (also works while editing the scene).</summary>
+    static Material OwnMaterial(Renderer r)
+    {
+        if (Application.isPlaying) return r.material;
+        var m = r.sharedMaterial;
+        if (m != null && !m.name.EndsWith("(Scene)")) r.sharedMaterial = m = new Material(m) { name = m.name + " (Scene)" };
+        return m;
     }
 
     public void SetHelperVisible(bool visible)
@@ -204,6 +214,11 @@ public class StudioLight : MonoBehaviour
     // ------------------------------------------------------------ visuals
     void BuildStand()
     {
+        // Lights saved in the scene: the stand and head are rebuilt from the settings above
+        for (int i = transform.childCount - 1; i >= 0; i--) DestroyImmediate(transform.GetChild(i).gameObject);
+        builtModifier = (LightModifier)(-1);
+        builtSurface = (ReflectorSurface)(-1);
+
         visualRoot = new GameObject("Visual").transform;
         visualRoot.SetParent(transform, false);
 
@@ -247,6 +262,7 @@ public class StudioLight : MonoBehaviour
     {
         ClearHead();
         builtModifier = modifier;
+        if (CopyFromLibrary(StudioLibrary.Modifier(modifier))) return;
         var spec = Spec;
 
         // Flash head body behind the modifier
@@ -259,17 +275,20 @@ public class StudioLight : MonoBehaviour
                 Prim(PrimitiveType.Cube, modifierRoot, new Vector3(0, 0, 0.22f), Quaternion.identity, new Vector3(spec.faceSize, spec.faceSize, 0.44f), manager.modifierMaterial);
                 faceZ = 0.445f;
                 faces.Add(Prim(PrimitiveType.Cube, modifierRoot, new Vector3(0, 0, faceZ), Quaternion.identity, new Vector3(spec.faceSize - 0.04f, spec.faceSize - 0.04f, 0.005f), manager.faceMaterial, true).GetComponent<Renderer>());
+                faces[0].name = "Face";
                 break;
             case LightModifier.Dome:
                 Prim(PrimitiveType.Cylinder, modifierRoot, new Vector3(0, 0, 0.1f), Quaternion.Euler(90, 0, 0), new Vector3(spec.faceSize, 0.1f, spec.faceSize), manager.modifierMaterial);
                 faceZ = 0.202f;
                 faces.Add(Prim(PrimitiveType.Cylinder, modifierRoot, new Vector3(0, 0, faceZ), Quaternion.Euler(90, 0, 0), new Vector3(spec.faceSize - 0.04f, 0.002f, spec.faceSize - 0.04f), manager.faceMaterial, true).GetComponent<Renderer>());
+                faces[0].name = "Face";
                 break;
             default: // standard reflector and honeycomb grid
                 float depth = modifier == LightModifier.HoneycombGrid ? 0.09f : 0.07f;
                 Prim(PrimitiveType.Cylinder, modifierRoot, new Vector3(0, 0, depth), Quaternion.Euler(90, 0, 0), new Vector3(spec.faceSize, depth, spec.faceSize), manager.modifierMaterial);
                 faceZ = depth * 2f + 0.002f;
                 faces.Add(Prim(PrimitiveType.Cylinder, modifierRoot, new Vector3(0, 0, faceZ), Quaternion.Euler(90, 0, 0), new Vector3(spec.faceSize - 0.04f, 0.002f, spec.faceSize - 0.04f), manager.faceMaterial, true).GetComponent<Renderer>());
+                faces[0].name = "Face";
                 break;
         }
 
@@ -296,6 +315,7 @@ public class StudioLight : MonoBehaviour
     {
         ClearHead();
         builtSurface = surface;
+        if (CopyFromLibrary(StudioLibrary.Reflector(surface))) return;
 
         var mat = surface == ReflectorSurface.Gold ? manager.reflectorGoldMaterial
                 : surface == ReflectorSurface.Silver ? manager.reflectorSilverMaterial
@@ -311,6 +331,23 @@ public class StudioLight : MonoBehaviour
         bounce.spotAngle = StudioLightData.Surfaces[(int)surface].beamAngle;
         bounce.innerSpotAngle = bounce.spotAngle * 0.3f;
         Sources.Add(bounce);
+    }
+
+    /// <summary>Puts a copy of a library object on the head. False when the scene has no library.</summary>
+    bool CopyFromLibrary(Transform original)
+    {
+        if (original == null) return false;
+        SafeDestroy(modifierRoot.gameObject);
+        modifierRoot = Instantiate(original, Head);
+        modifierRoot.name = "Modifier";
+        modifierRoot.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+        foreach (var l in modifierRoot.GetComponentsInChildren<Light>(true))
+        {
+            l.enabled = true; // switched off in the library
+            Sources.Add(l);
+        }
+        foreach (var r in modifierRoot.GetComponentsInChildren<Renderer>(true)) if (r.name == "Face") faces.Add(r);
+        return true;
     }
 
     void ClearHead()

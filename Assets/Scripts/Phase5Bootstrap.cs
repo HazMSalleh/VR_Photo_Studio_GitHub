@@ -1,7 +1,8 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// Phase 5 start-up, so no scene has to be edited by hand:
+// Phase 5 start-up. The layout is saved in the scenes (SceneUI / savedInScene); a scene without it
+// still gets everything here:
 //  - every scene gets the shared UI theme
 //  - the workspace gets the studio extras (undo / redo, room, accessories, new panels)
 public static class Phase5Bootstrap
@@ -28,15 +29,18 @@ public static class Phase5Bootstrap
                 if (canvas.isRootCanvas)
                 {
                     MakeResponsive(canvas);
-                    UITheme.Apply(canvas.transform);
-                    UITheme.ApplySelectionColours(canvas.transform);
+                    if (!canvas.TryGetComponent(out SceneUI _))
+                    {
+                        UITheme.Apply(canvas.transform);
+                        UITheme.ApplySelectionColours(canvas.transform);
+                    }
                     MenuScreens.Apply(canvas); // after the theme, so the title keeps its glow colours
                 }
     }
 
     // Menus were laid out at 1920 x 1080 with a constant pixel size, so on bigger or Retina
     // screens they shrank. Scale them with the screen like the workspace does.
-    static void MakeResponsive(Canvas canvas)
+    public static void MakeResponsive(Canvas canvas)
     {
         if (canvas.renderMode == RenderMode.WorldSpace) return;
         var scaler = canvas.GetComponent<UnityEngine.UI.CanvasScaler>();

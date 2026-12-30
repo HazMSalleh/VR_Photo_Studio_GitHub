@@ -27,23 +27,27 @@ public class CameraPadUI : MonoBehaviour
     {
         cam = camera;
         var rt = (RectTransform)transform;
-        rt.sizeDelta = new Vector2(Inner + 16f, rt.sizeDelta.y);
-        var vlg = GetComponent<VerticalLayoutGroup>() ?? gameObject.AddComponent<VerticalLayoutGroup>();
-        vlg.padding = new RectOffset(8, 8, 6, 8);
-        vlg.spacing = 4;
+        // Saved in the scene: keep its layout and only connect the buttons
+        bool saved = transform.Find("CamBody") != null;
+        if (!saved) rt.sizeDelta = new Vector2(Inner + 16f, rt.sizeDelta.y);
+        var vlg = SceneUI.Need<VerticalLayoutGroup>(gameObject);
+        if (!saved) vlg.padding = new RectOffset(8, 8, 6, 8);
+        if (!saved) vlg.spacing = 4;
         vlg.childControlWidth = vlg.childControlHeight = true;
         vlg.childForceExpandWidth = true;
         vlg.childForceExpandHeight = false;
-        if (GetComponent<ContentSizeFitter>() == null)
+        if (!TryGetComponent(out ContentSizeFitter _))
             gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
         Button focus = null, reset = null;
-        foreach (Transform c in toolbar)
+        foreach (var b in toolbar.GetComponentsInChildren<Button>(true))
         {
-            if (c.name == "Btn_Focus") focus = c.GetComponent<Button>();
-            else if (c.name == "Btn_Reset") reset = c.GetComponent<Button>();
-            else c.gameObject.SetActive(false); // Rotate / Pan / Zoom are gone
+            if (b.name == "Btn_Focus") focus = b;
+            else if (b.name == "Btn_Reset") reset = b;
         }
+        if (!saved)
+            foreach (Transform c in toolbar)
+                if (c.name != "Btn_Focus" && c.name != "Btn_Reset") c.gameObject.SetActive(false); // Rotate / Pan / Zoom are gone
 
         // Title row with a collapse button
         var head = UIKit.HRow("CamHeader", transform, 26, 4);
@@ -89,12 +93,12 @@ public class CameraPadUI : MonoBehaviour
         UIKit.Button(body, "Look at Model", () => cam.LookAtModel(), UITheme.ButtonStyle.Secondary, 32, -1, "Btn_LookAtModel", 15);
         foreach (var b in new[] { focus, reset })
         {
-            if (b == null) continue;
+            if (b == null || saved) continue;
             b.transform.SetParent(body, false);
             UIKit.Layout(b.gameObject, 32);
             foreach (var t in b.GetComponentsInChildren<TextMeshProUGUI>(true)) t.fontSize = 15;
         }
-        if (reset != null) UIKit.SetText(reset, "Reset View");
+        if (reset != null && !saved) UIKit.SetText(reset, "Reset View");
 
         var tip = UIKit.Label(body, "Wheel = zoom lens\nAlt + drag = orbit model\nShift = faster", 12, UITheme.TextDim, TextAlignmentOptions.TopLeft, false, "Txt_CamTips");
         tip.lineSpacing = -8f;
@@ -110,6 +114,7 @@ public class CameraPadUI : MonoBehaviour
 
     static void Put(RectTransform rt, Vector2 topLeft, Vector2 size)
     {
+        if (SceneUI.Kept(rt)) return;
         rt.anchorMin = rt.anchorMax = new Vector2(0, 1);
         rt.pivot = new Vector2(0, 1);
         rt.anchoredPosition = new Vector2(topLeft.x, -topLeft.y);
@@ -119,6 +124,12 @@ public class CameraPadUI : MonoBehaviour
     PadKey MakeHold(Transform parent, string name, string keyLetter, float arrowAngle, string word, float height, float width)
     {
         var b = UIKit.Button(parent, "", null, UITheme.ButtonStyle.Secondary, height, width, name, 12);
+        if (SceneUI.Kept(b))
+        {
+            var kept = new PadKey { hold = SceneUI.Need<HoldButton>(b.gameObject), img = b.targetGraphic as Image };
+            keys.Add(kept);
+            return kept;
+        }
         var label = b.GetComponentInChildren<TextMeshProUGUI>(true);
         var arrow = UIKit.Rect("Arrow", b.transform).gameObject.AddComponent<Image>();
         arrow.sprite = UITheme.Triangle;
@@ -203,14 +214,4 @@ public class CameraPadUI : MonoBehaviour
     {
         if (cam != null) { cam.uiMove = Vector3.zero; cam.uiRoll = 0f; }
     }
-}
-
-/// <summary>A button that reports whether it is being held down (for move / roll pads).</summary>
-public class HoldButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
-{
-    public bool Held { get; private set; }
-    public void OnPointerDown(PointerEventData e) { if (e.button == PointerEventData.InputButton.Left) Held = true; }
-    public void OnPointerUp(PointerEventData e) => Held = false;
-    public void OnPointerExit(PointerEventData e) => Held = false;
-    void OnDisable() => Held = false;
 }

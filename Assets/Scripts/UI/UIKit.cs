@@ -32,8 +32,13 @@ public static class UIKit
     // ------------------------------------------------------------ basics
     public static RectTransform Rect(string name, Transform parent)
     {
+        var saved = SceneUI.Claim(name, parent);
+        if (saved != null) return saved;
         var go = new GameObject(name, typeof(RectTransform));
         go.layer = 5; // UI
+#if UNITY_EDITOR
+        if (!Application.isPlaying) go.AddComponent<SceneUI>().claimed = true; // built in the editor: saved with the scene
+#endif
         var rt = (RectTransform)go.transform;
         rt.SetParent(parent, false);
         return rt;
@@ -41,6 +46,7 @@ public static class UIKit
 
     public static void Stretch(RectTransform rt, Vector2 offsetMin = default, Vector2 offsetMax = default)
     {
+        if (SceneUI.Kept(rt)) return;
         rt.anchorMin = Vector2.zero;
         rt.anchorMax = Vector2.one;
         rt.pivot = new Vector2(0.5f, 0.5f);
@@ -50,6 +56,7 @@ public static class UIKit
 
     public static void Place(RectTransform rt, Vector2 anchor, Vector2 pos, Vector2 size)
     {
+        if (SceneUI.Kept(rt)) return;
         rt.anchorMin = rt.anchorMax = rt.pivot = anchor;
         rt.anchoredPosition = pos;
         rt.sizeDelta = size;
@@ -57,7 +64,8 @@ public static class UIKit
 
     public static LayoutElement Layout(GameObject go, float height = -1, float width = -1, float flexW = -1, float flexH = -1)
     {
-        var le = go.GetComponent<LayoutElement>() ?? go.AddComponent<LayoutElement>();
+        if (go.TryGetComponent(out LayoutElement kept) && SceneUI.Kept(kept)) return kept;
+        var le = SceneUI.Need<LayoutElement>(go);
         if (height >= 0) { le.preferredHeight = height; le.minHeight = height; }
         if (width >= 0) { le.preferredWidth = width; le.minWidth = width; }
         if (flexW >= 0) le.flexibleWidth = flexW;
@@ -68,6 +76,7 @@ public static class UIKit
     public static Image Box(string name, Transform parent, Color color, bool rounded = true)
     {
         var rt = Rect(name, parent);
+        if (SceneUI.Kept(rt) && rt.TryGetComponent(out Image saved)) return saved;
         var img = rt.gameObject.AddComponent<Image>();
         img.color = color;
         if (rounded) { img.sprite = UITheme.Rounded; img.type = Image.Type.Sliced; }
@@ -76,7 +85,8 @@ public static class UIKit
 
     public static VerticalLayoutGroup VBox(RectTransform rt, float spacing = 8, int padding = 0)
     {
-        var v = rt.gameObject.GetComponent<VerticalLayoutGroup>() ?? rt.gameObject.AddComponent<VerticalLayoutGroup>();
+        if (rt.TryGetComponent(out VerticalLayoutGroup kept) && SceneUI.Kept(rt)) return kept;
+        var v = SceneUI.Need<VerticalLayoutGroup>(rt.gameObject);
         v.spacing = spacing;
         v.padding = new RectOffset(padding, padding, padding, padding);
         v.childControlWidth = v.childControlHeight = true;
@@ -88,6 +98,7 @@ public static class UIKit
     public static RectTransform HRow(string name, Transform parent, float height = RowHeight, float spacing = 8)
     {
         var rt = Rect(name, parent);
+        if (SceneUI.Kept(rt)) return rt;
         var h = rt.gameObject.AddComponent<HorizontalLayoutGroup>();
         h.spacing = spacing;
         h.childControlWidth = h.childControlHeight = true;
@@ -102,6 +113,7 @@ public static class UIKit
                                         TextAlignmentOptions align = TextAlignmentOptions.MidlineLeft, bool bold = false, string name = "Txt")
     {
         var rt = Rect(name, parent);
+        if (SceneUI.Kept(rt) && rt.TryGetComponent(out TextMeshProUGUI saved)) return saved;
         var t = rt.gameObject.AddComponent<TextMeshProUGUI>();
         if (Font != null) t.font = Font;
         t.text = text;
@@ -119,7 +131,7 @@ public static class UIKit
     public static TextMeshProUGUI Header(Transform parent, string text, string name = "Txt_Header")
     {
         var t = Label(parent, text.ToUpperInvariant(), 15, UITheme.TextDim, TextAlignmentOptions.BottomLeft, true, name);
-        t.characterSpacing = 6f;
+        if (!SceneUI.Kept(t)) t.characterSpacing = 6f;
         Layout(t.gameObject, 30);
         return t;
     }
@@ -127,7 +139,7 @@ public static class UIKit
     public static TextMeshProUGUI Hint(Transform parent, string text, float height = 28, string name = "Txt_Hint")
     {
         var t = Label(parent, text, 15, UITheme.TextDim, TextAlignmentOptions.MidlineLeft, false, name);
-        t.fontStyle = FontStyles.Italic;
+        if (!SceneUI.Kept(t)) t.fontStyle = FontStyles.Italic;
         Layout(t.gameObject, height);
         return t;
     }
@@ -136,7 +148,12 @@ public static class UIKit
                                 float height = RowHeight, float width = -1, string name = null, float fontSize = 17)
     {
         var img = Box(name ?? "Btn_" + text.Replace(" ", ""), parent, UITheme.ButtonColor(style));
-        var b = img.gameObject.AddComponent<Button>();
+        var b = SceneUI.Need<Button>(img.gameObject);
+        if (SceneUI.Kept(img))
+        {
+            if (onClick != null) b.onClick.AddListener(onClick);
+            return b;
+        }
         b.targetGraphic = img;
         var label = Label(img.transform, text, fontSize, UITheme.Text, TextAlignmentOptions.Center, false, "Text (TMP)");
         label.textWrappingMode = TextWrappingModes.NoWrap;
@@ -180,9 +197,10 @@ public static class UIKit
         var handleArea = Rect("Handle Slide Area", sRt);
         Stretch(handleArea);
         var handle = Box("Handle", handleArea, Color.white, false);
-        handle.rectTransform.sizeDelta = new Vector2(22, 0);
+        bool keep = SceneUI.Kept(sRt);
+        if (!keep) handle.rectTransform.sizeDelta = new Vector2(22, 0);
 
-        var s = sRt.gameObject.AddComponent<Slider>();
+        var s = SceneUI.Need<Slider>(sRt.gameObject);
         s.fillRect = fill.rectTransform;
         s.handleRect = handle.rectTransform;
         s.targetGraphic = handle;
@@ -190,7 +208,7 @@ public static class UIKit
         s.minValue = min;
         s.maxValue = max;
         s.wholeNumbers = whole;
-        UITheme.StyleSlider(s);
+        if (!keep) UITheme.StyleSlider(s);
         if (onChange != null) s.onValueChanged.AddListener(onChange);
 
         value = Label(row, "", 16, UITheme.TextDim, TextAlignmentOptions.MidlineRight, false, "Txt_" + name + "Value");
@@ -204,7 +222,7 @@ public static class UIKit
         Layout(bg.gameObject, height, -1, 1);
         var area = Rect("Text Area", bg.transform);
         Stretch(area, new Vector2(10, 4), new Vector2(-10, -4));
-        area.gameObject.AddComponent<RectMask2D>();
+        SceneUI.Need<RectMask2D>(area.gameObject);
 
         var ph = Label(area, placeholder, 17, UITheme.TextDim, TextAlignmentOptions.MidlineLeft, false, "Placeholder");
         ph.fontStyle = FontStyles.Italic;
@@ -213,6 +231,11 @@ public static class UIKit
         text.textWrappingMode = TextWrappingModes.NoWrap;
         Stretch(text.rectTransform);
 
+        if (SceneUI.Kept(bg) && bg.TryGetComponent(out TMP_InputField kept))
+        {
+            if (onEndEdit != null) kept.onEndEdit.AddListener(onEndEdit);
+            return kept;
+        }
         var f = bg.gameObject.AddComponent<TMP_InputField>();
         f.targetGraphic = bg;
         f.textViewport = area;
@@ -235,13 +258,16 @@ public static class UIKit
         if (perRow > 0)
         {
             container = Rect("Grid_" + name, parent);
-            var g = container.gameObject.AddComponent<GridLayoutGroup>();
-            g.spacing = new Vector2(6, 6);
-            g.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            g.constraintCount = perRow;
-            int rows = Mathf.CeilToInt(options.Count / (float)perRow);
-            Layout(container.gameObject, rows * height + (rows - 1) * 6);
-            g.cellSize = new Vector2(Mathf.Floor((ContentWidth - (perRow - 1) * 6f) / perRow), height);
+            if (!SceneUI.Kept(container))
+            {
+                var g = container.gameObject.AddComponent<GridLayoutGroup>();
+                g.spacing = new Vector2(6, 6);
+                g.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+                g.constraintCount = perRow;
+                int rows = Mathf.CeilToInt(options.Count / (float)perRow);
+                Layout(container.gameObject, rows * height + (rows - 1) * 6);
+                g.cellSize = new Vector2(Mathf.Floor((ContentWidth - (perRow - 1) * 6f) / perRow), height);
+            }
         }
         else container = HRow("Row_" + name, parent, height, 6);
 
@@ -258,9 +284,12 @@ public static class UIKit
     public static List<Button> Swatches(Transform parent, string name, IList<Color> colors, Action<int> onPick, float cell = 34)
     {
         var rt = Rect("Swatches_" + name, parent);
-        var g = rt.gameObject.AddComponent<GridLayoutGroup>();
-        g.cellSize = new Vector2(cell, cell);
-        g.spacing = new Vector2(6, 6);
+        if (!SceneUI.Kept(rt))
+        {
+            var g = rt.gameObject.AddComponent<GridLayoutGroup>();
+            g.cellSize = new Vector2(cell, cell);
+            g.spacing = new Vector2(6, 6);
+        }
         int perRow = Mathf.Max(1, Mathf.FloorToInt((ContentWidth + 6f) / (cell + 6f)));
         int rows = Mathf.CeilToInt(colors.Count / (float)perRow);
         Layout(rt.gameObject, rows * cell + (rows - 1) * 6);
@@ -269,7 +298,7 @@ public static class UIKit
         {
             int index = i;
             var img = Box($"Swatch_{i}", rt, colors[i]);
-            var b = img.gameObject.AddComponent<Button>();
+            var b = SceneUI.Need<Button>(img.gameObject);
             b.targetGraphic = img;
             var cb = UITheme.Tint();
             cb.normalColor = Color.white; cb.colorMultiplier = 1f; cb.highlightedColor = new Color(0.85f, 0.85f, 0.85f); cb.pressedColor = new Color(0.7f, 0.7f, 0.7f); cb.selectedColor = Color.white;
@@ -285,7 +314,7 @@ public static class UIKit
     {
         for (int i = 0; i < swatches.Count; i++)
         {
-            var o = swatches[i].GetComponent<Outline>() ?? swatches[i].gameObject.AddComponent<Outline>();
+            var o = SceneUI.Need<Outline>(swatches[i].gameObject);
             o.effectColor = Color.white;
             o.effectDistance = new Vector2(3, -3);
             o.enabled = i == index;
@@ -335,7 +364,7 @@ public static class UIKit
         pageRt.anchoredPosition = Vector2.zero;
         pageRt.sizeDelta = new Vector2(0, pageRt.sizeDelta.y);
         if (pageLe != null) pageLe.ignoreLayout = true;
-        var fitter = page.GetComponent<ContentSizeFitter>() ?? page.AddComponent<ContentSizeFitter>();
+        var fitter = SceneUI.Need<ContentSizeFitter>(page);
         fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
         fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
 
@@ -383,6 +412,7 @@ public static class UIKit
             val = SliderRow(parent, name + "Val", "Brightness", 0, 100, true, _ => Changed(), out valText);
             // A colour chip in place of the hue read-out
             preview = Box("Preview", hueText.transform, Color.white);
+            if (SceneUI.Kept(preview)) return;
             preview.rectTransform.anchorMin = new Vector2(1, 0.15f); preview.rectTransform.anchorMax = new Vector2(1, 0.85f);
             preview.rectTransform.pivot = new Vector2(1, 0.5f);
             preview.rectTransform.sizeDelta = new Vector2(40, 0);

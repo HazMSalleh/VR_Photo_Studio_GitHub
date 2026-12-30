@@ -41,6 +41,14 @@ public class ModelPanelUI : MonoBehaviour
         if (manager == null) { enabled = false; return; }
 
         if (listButtonTemplate != null) listButtonTemplate.gameObject.SetActive(false);
+        // The list is filled from the studio; entries saved in the scene only show how it looks
+        if (listContainer != null)
+            for (int i = listContainer.childCount - 1; i >= 0; i--)
+            {
+                var c = listContainer.GetChild(i).gameObject;
+                if (c.activeSelf && (listButtonTemplate == null || c != listButtonTemplate.gameObject)
+                    && !listButtons.Exists(b => b != null && b.gameObject == c)) DestroyImmediate(c);
+            }
 
         addButton?.onClick.AddListener(() => manager.AddModel());
         removeButton?.onClick.AddListener(manager.RemoveSelected);

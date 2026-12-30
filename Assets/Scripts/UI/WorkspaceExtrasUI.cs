@@ -10,14 +10,22 @@ using UnityEngine.UI;
 //  - the Studio tab (presets, backdrop, floor, accessories)
 //  - rename fields for lights and models, model height and appearance
 //  - scrolling sidebar pages, highlighted camera tool, top view map, Learning Mode guide
+//
+// These controls are saved in the scene (Tools > VR Photo Studio > Save Workspace Layout In Scene).
+// At start-up the same code finds them there and only connects them to the studio.
+[DefaultExecutionOrder(130)] // after the room, accessories and history
 public class WorkspaceExtrasUI : MonoBehaviour
 {
+    [Tooltip("The layout and colours are saved in the scene, so they are not styled again when playing.")]
+    public bool savedInScene;
+
     Canvas canvas;
     SidebarTabs tabs;
     CameraParameterController cam;
     RectTransform viewfinder;
     Button undoButton, redoButton;
     bool built;
+    WorkspaceLayout layout;
 
     public static WorkspaceExtrasUI Instance { get; private set; }
 
@@ -27,7 +35,7 @@ public class WorkspaceExtrasUI : MonoBehaviour
         Build();
     }
 
-    void Build()
+    public void Build()
     {
         if (built) return;
         built = true;
@@ -42,15 +50,24 @@ public class WorkspaceExtrasUI : MonoBehaviour
         RectTransform Find(string n) => all.FirstOrDefault(t => t != null && t.name == n);
 
         // The theme is applied before the new controls are made (they come themed)
-        UITheme.Apply(canvas.transform);
-        UITheme.ApplySelectionColours(canvas.transform);
+        if (!savedInScene)
+        {
+            UITheme.Apply(canvas.transform);
+            UITheme.ApplySelectionColours(canvas.transform);
+        }
 
         if (tabs != null) BuildSidebar(Find);
         if (viewfinder != null) BuildViewfinderBar(Find);
 
-        if (viewfinder != null) BuildTopViewStrip();
+        // Panel sizes. This also shows the lesson panel in Learning Mode and hides it in Free Sandbox.
+        if (viewfinder != null)
+        {
+            var map = BuildTopView();
+            layout = SceneUI.Need<WorkspaceLayout>(gameObject);
+            if (map != null) layout.Build(canvas, viewfinder, map, IsLearning);
+        }
 
-        if (StudioSession.CurrentMode == StudioMode.Tutorial)
+        if (IsLearning)
         {
             var left = Find("Panel_LeftSidebar");
             if (left != null) left.gameObject.AddComponent<LearningGuideUI>();
@@ -61,7 +78,7 @@ public class WorkspaceExtrasUI : MonoBehaviour
         var history = StudioHistory.Instance;
         if (history != null) history.Changed += RefreshUndo;
         RefreshUndo();
-        StartCoroutine(AutoTour());
+        if (Application.isPlaying) StartCoroutine(AutoTour());
     }
 
     // ------------------------------------------------------------ guided tour
@@ -81,6 +98,7 @@ public class WorkspaceExtrasUI : MonoBehaviour
         var top = Find("Panel_TopBar");
         if (top == null) return;
         var b = UIKit.Button(top, "?  Guide", StartTour, UITheme.ButtonStyle.Secondary, 50, 140, "Btn_Guide", 20);
+        if (SceneUI.Kept(b)) return;
         var rt = (RectTransform)b.transform;
         rt.anchorMin = rt.anchorMax = new Vector2(0f, 0.5f);
         rt.pivot = new Vector2(0f, 0.5f);
@@ -122,6 +140,11 @@ public class WorkspaceExtrasUI : MonoBehaviour
         if (ui != null) ui.SetExpanded(true);
     }
 
+    GuidedTour.Step ResizeStep() => S("Resize the panels",
+        "Drag a grip like this one to make a panel bigger or smaller. The settings, the Top View map and the camera panel" +
+        (IsLearning ? ", and this lesson panel," : "") + " each have one.\n<b>Double-click</b> a grip for the normal size.",
+        () => layout != null ? layout.Handles.Take(1).ToArray() : null);
+
     GuidedTour.Step CamMoveStep() => S("Move the camera",
         "Hold an arrow here, or use the keyboard:\n<b>W / S</b>  forward / back\n<b>A / D</b>  left / right\n<b>Q / E</b>  down / up\nHold <b>Shift</b> to go faster. The button lights up while its key is pressed.",
         () => new[] { R("MovePad") }, ExpandCamPad);
@@ -153,7 +176,7 @@ public class WorkspaceExtrasUI : MonoBehaviour
           "Shows the camera height, distance to the model, tilt, roll and lens.\n<b>Look at Model</b> points the camera at the face, <b>Focus</b> makes it sharp, <b>Reset View</b> puts the camera back to the start.",
           () => new[] { R("Txt_CamReadout"), R("Btn_Reset") }),
         S("Top View map",
-          "The whole studio seen from above: lights (yellow), models (blue), accessories and the camera (white).\nClick an icon to select it, drag it to move it.",
+          "The whole studio seen from above: lights (yellow), models (blue), accessories and the camera (white).\nClick an icon to select it, drag it to move it. The – button folds the map away.",
           () => new[] { R("TopViewMap") }),
         S("Undo, Redo, Reset All",
           "Undo or redo any change (Cmd/Ctrl + Z, Cmd/Ctrl + Shift + Z).\nReset All puts the whole studio back to the start. It asks you first.",
@@ -176,6 +199,7 @@ public class WorkspaceExtrasUI : MonoBehaviour
         S("Capture",
           "Takes the photo and saves it to your Desktop, then shows it for review.",
           () => new[] { R("Btn_Capture") }),
+        ResizeStep(),
         S("That's it!",
           "Press Guide any time to see this tour again. Have fun shooting!",
           () => new[] { R("Btn_Guide") }),
@@ -216,6 +240,7 @@ public class WorkspaceExtrasUI : MonoBehaviour
             S("Exposure and Capture",
               "Check the exposure meter (aim for 0 EV), then Capture the photo at the end of a lesson.",
               () => new[] { R("Txt_ExposureMeter"), R("Btn_Capture") }),
+            ResizeStep(),
             S("Press Next when it turns green",
               "When a step is done its status turns green: press Next to go on. Press Guide (top left) to see this tour again.\nNow pick your first lesson from the Learning Module menu.",
               LessonMenu),
@@ -250,6 +275,7 @@ public class WorkspaceExtrasUI : MonoBehaviour
             tabs.tabs = tabs.tabs.Concat(new[] { studioTab }).ToArray();
             tabs.pages = tabs.pages.Concat(new[] { page.gameObject }).ToArray();
         }
+        canvas.GetComponentInChildren<StudioPanelUI>(true)?.Build();
 
         // Reset buttons in the page titles
         ReplaceHeader(Find("Txt_CameraHeader"), "Camera Settings", "Camera", () =>
@@ -274,7 +300,7 @@ public class WorkspaceExtrasUI : MonoBehaviour
         if (lightPanel != null && lightTitle != null)
         {
             lightPanel.nameInput = UIKit.NameRow(lightTitle.parent, "LightName", "Name", null);
-            lightPanel.nameInput.transform.parent.SetSiblingIndex(lightTitle.GetSiblingIndex() + 1);
+            if (!SceneUI.Kept(lightPanel.nameInput)) lightPanel.nameInput.transform.parent.SetSiblingIndex(lightTitle.GetSiblingIndex() + 1);
         }
 
         // Model name, height and appearance
@@ -282,7 +308,7 @@ public class WorkspaceExtrasUI : MonoBehaviour
         var models = StudioModelManager.Instance;
         if (modelPanel != null && models != null)
         {
-            var look = modelPanel.gameObject.AddComponent<ModelLookUI>();
+            var look = SceneUI.Need<ModelLookUI>(modelPanel.gameObject);
             look.Build(models, modelPanel.transform, Find("Txt_SelectedModel"), Find("Row_Facing"));
             var poseHeader = modelPanel.transform.Cast<Transform>().FirstOrDefault(t => t.name == "Text (TMP)");
             if (poseHeader != null && poseHeader.TryGetComponent(out TextMeshProUGUI ph)) ph.text = "Pose";
@@ -297,29 +323,36 @@ public class WorkspaceExtrasUI : MonoBehaviour
     static void ReplaceHeader(RectTransform oldHeader, string title, string name, UnityEngine.Events.UnityAction reset)
     {
         if (oldHeader == null) return;
+        // The new title has the same name as the old one and stands in a row of its own
+        if (oldHeader.parent.name == "Row_" + name + "Header") oldHeader = (RectTransform)oldHeader.parent;
         var btn = UIKit.HeaderWithButton(oldHeader.parent, title, "Reset", reset, name);
+        if (SceneUI.Kept(btn)) return;
         btn.transform.parent.SetSiblingIndex(oldHeader.GetSiblingIndex());
         oldHeader.gameObject.SetActive(false);
     }
 
-    // ------------------------------------------------------------ top view strip
-    public const float MapStrip = 236f;
-
-    /// <summary>Makes room above the viewfinder and puts the Top View map there, centred.
-    /// The viewfinder keeps its aspect ratio inside the space that is left.</summary>
-    void BuildTopViewStrip()
+    // ------------------------------------------------------------ top view map
+    /// <summary>Makes the Top View map. WorkspaceLayout decides where it goes and how big it is.</summary>
+    TopViewMap BuildTopView()
     {
         var area = viewfinder.parent as RectTransform;
-        if (area == null) return;
-        var holder = UIKit.Rect("ViewfinderHolder", area);
-        UIKit.Stretch(holder, Vector2.zero, new Vector2(0, -MapStrip));
-        holder.SetSiblingIndex(viewfinder.GetSiblingIndex());
-        viewfinder.SetParent(holder, false);
-        var fitter = viewfinder.GetComponent<AspectRatioFitter>();
-        if (fitter != null) { fitter.enabled = false; fitter.enabled = true; }
+        if (area == null) return null;
+        if (area.name == "ViewfinderHolder") area = area.parent as RectTransform; // saved in the scene
+        else
+        {
+            var holder = UIKit.Rect("ViewfinderHolder", area);
+            UIKit.Stretch(holder);
+            holder.SetSiblingIndex(viewfinder.GetSiblingIndex());
+            viewfinder.SetParent(holder, false);
+            if (viewfinder.TryGetComponent(out AspectRatioFitter fitter)) { fitter.enabled = false; fitter.enabled = true; }
+        }
 
-        var mapRt = UIKit.Rect("TopViewMap", area);
-        mapRt.gameObject.AddComponent<TopViewMap>().Build(this);
+        // Saved in the scene it may be on the viewfinder already
+        var saved = canvas.GetComponentInChildren<TopViewMap>(true);
+        var mapRt = UIKit.Rect("TopViewMap", saved != null ? saved.transform.parent : area);
+        var map = SceneUI.Need<TopViewMap>(mapRt.gameObject);
+        map.Build(this);
+        return map;
     }
 
     // ------------------------------------------------------------ viewfinder bar
@@ -327,9 +360,10 @@ public class WorkspaceExtrasUI : MonoBehaviour
     {
         var bar = UIKit.Box("UndoBar", viewfinder, new Color(UITheme.Panel.r, UITheme.Panel.g, UITheme.Panel.b, 0.88f));
         UIKit.Place(bar.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -12), new Vector2(380, 52));
-        var h = bar.gameObject.AddComponent<HorizontalLayoutGroup>();
-        h.padding = new RectOffset(8, 8, 8, 8);
-        h.spacing = 8;
+        bool saved = bar.TryGetComponent(out HorizontalLayoutGroup h);
+        if (!saved) h = bar.gameObject.AddComponent<HorizontalLayoutGroup>();
+        if (!saved) h.padding = new RectOffset(8, 8, 8, 8);
+        if (!saved) h.spacing = 8;
         h.childControlWidth = h.childControlHeight = true;
         h.childForceExpandWidth = false;
         h.childForceExpandHeight = true;
@@ -342,33 +376,8 @@ public class WorkspaceExtrasUI : MonoBehaviour
 
         // Camera panel: move pad, roll, readout, Look at Model / Focus / Reset View
         var toolbar = Find("ToolBar");
-        if (toolbar != null && cam != null) toolbar.gameObject.AddComponent<CameraPadUI>().Build(cam, toolbar);
-
-        // The sandbox help text lists the new controls
-        var mode = FindAnyObjectByType<WorkspaceModeController>();
-        if (mode != null)
-        {
-            mode.sandboxInstructions = SandboxHelp;
-            if (StudioSession.CurrentMode != StudioMode.Tutorial && mode.instructionText != null) mode.instructionText.text = SandboxHelp;
-        }
+        if (toolbar != null && cam != null) SceneUI.Need<CameraPadUI>(toolbar.gameObject).Build(cam, toolbar);
     }
-
-    const string SandboxHelp =
-        "<b>Free Sandbox</b>\n\n" +
-        "<b>Move the camera</b>\n" +
-        "W / S  forward / back\n" +
-        "A / D  left / right\n" +
-        "Q / E  down / up\n" +
-        "Hold Shift to go faster\n\n" +
-        "<b>Aim the camera</b>\n" +
-        "Drag in the viewfinder (or arrow keys)  pan / tilt\n" +
-        "Z / C  roll,  X  level\n" +
-        "Alt + drag  orbit the model\n" +
-        "Mouse wheel  zoom the lens\n\n" +
-        "<b>Edit the studio</b>\n" +
-        "Click a light or model, then drag it\n" +
-        "Cmd/Ctrl + Z  undo\n\n" +
-        "Press <b>? Guide</b> for the full tour.";
 
     void AskResetAll()
     {

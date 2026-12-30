@@ -28,7 +28,7 @@ public class ModelLookUI : MonoBehaviour
 
         // Name, right under the selected model's title
         nameInput = UIKit.NameRow(page, "ModelName", "Name", n => { if (manager != null) manager.Rename(manager.Selected, n); Refresh(); });
-        if (nameAfter != null) nameInput.transform.parent.SetSiblingIndex(nameAfter.GetSiblingIndex() + 1);
+        if (nameAfter != null && !SceneUI.Kept(nameInput)) nameInput.transform.parent.SetSiblingIndex(nameAfter.GetSiblingIndex() + 1);
 
         // Height, next to the Facing slider
         heightSlider = UIKit.SliderRow(page, "ModelHeight", "Height", ModelAppearance.MinHeightCm, ModelAppearance.MaxHeightCm, true, v =>
@@ -38,7 +38,7 @@ public class ModelLookUI : MonoBehaviour
             look.SetHeight(v);
             manager.NotifyChanged();
         }, out heightValue);
-        if (heightAfter != null) heightSlider.transform.parent.SetSiblingIndex(heightAfter.GetSiblingIndex() + 1);
+        if (heightAfter != null && !SceneUI.Kept(heightSlider)) heightSlider.transform.parent.SetSiblingIndex(heightAfter.GetSiblingIndex() + 1);
 
         // Appearance, at the end of the page
         UIKit.Header(page, "Appearance");
@@ -91,7 +91,8 @@ public class ModelLookUI : MonoBehaviour
         if (swatchPart != (int)part)
         {
             // Palette of the chosen part
-            foreach (Transform c in swatchHolder) Destroy(c.gameObject);
+            // (the first time, the swatches saved in the scene are used)
+            if (swatchPart >= 0) foreach (Transform c in swatchHolder) Destroy(c.gameObject);
             var palette = ModelAppearance.Palettes[(int)part];
             swatches = UIKit.Swatches(swatchHolder, "Look", palette, i =>
             {
@@ -102,7 +103,8 @@ public class ModelLookUI : MonoBehaviour
                 Refresh();
             }, 32);
             int rows = Mathf.CeilToInt(palette.Length / (float)Mathf.Max(1, Mathf.FloorToInt((UIKit.ContentWidth + 6f) / 38f)));
-            UIKit.Layout(swatchHolder.gameObject, rows * 32 + (rows - 1) * 6);
+            var le = SceneUI.Need<LayoutElement>(swatchHolder.gameObject);
+            le.preferredHeight = le.minHeight = rows * 32 + (rows - 1) * 6;
             swatchPart = (int)part;
         }
         MarkSwatch();

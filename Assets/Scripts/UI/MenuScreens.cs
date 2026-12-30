@@ -10,6 +10,14 @@ public static class MenuScreens
 
     public static void Apply(Canvas canvas)
     {
+        // Laid out in the scene already: only the web version differs
+        if (canvas.TryGetComponent(out SceneUI _))
+        {
+            if (WebSupport.IsWeb)
+                foreach (var b in canvas.GetComponentsInChildren<Button>(true)) if (b.name == "Btn_Quit") b.gameObject.SetActive(false);
+            return;
+        }
+
         var root = canvas.transform;
         RectTransform Find(string n)
         {
@@ -118,6 +126,15 @@ public static class MenuScreens
     static Sprite SoftSprite()
     {
         if (soft != null) return soft;
+        soft = Resources.Load<Sprite>("UI/UI_Soft");
+        if (soft != null) return soft;
+        var tex = MakeSoftTexture();
+        soft = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f));
+        return soft;
+    }
+
+    public static Texture2D MakeSoftTexture()
+    {
         const int w = 256, h = 64;
         var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
         var px = new Color32[w * h];
@@ -131,22 +148,6 @@ public static class MenuScreens
             }
         tex.SetPixels32(px);
         tex.Apply();
-        soft = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f));
-        return soft;
-    }
-}
-
-/// <summary>Slow "breathing" of the title glow.</summary>
-public class TitleGlow : MonoBehaviour
-{
-    public Image patch;
-    public CanvasGroup halo;
-
-    void Update()
-    {
-        float k = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 1.6f);
-        var c = UITheme.Accent;
-        if (patch != null) patch.color = new Color(c.r, c.g, c.b, Mathf.Lerp(0.10f, 0.20f, k));
-        if (halo != null) halo.alpha = Mathf.Lerp(0.65f, 1f, k);
+        return tex;
     }
 }

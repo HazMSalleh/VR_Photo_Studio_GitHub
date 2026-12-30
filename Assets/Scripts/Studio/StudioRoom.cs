@@ -4,6 +4,7 @@ using UnityEngine;
 // The studio space: floor size, the backdrop (seamless paper sweep or a textured wall),
 // its colour and distance behind the model, and the floor finish. Includes ready-made
 // studio presets.
+[DefaultExecutionOrder(100)] // after the light and model managers
 public class StudioRoom : MonoBehaviour
 {
     public static StudioRoom Instance { get; private set; }
@@ -60,6 +61,9 @@ public class StudioRoom : MonoBehaviour
     [Tooltip("Metres from the model's starting spot to the backdrop.")]
     public float backdropDistance = 2.3f;
 
+    [Tooltip("The backdrop and floor are saved in the scene.")]
+    public bool savedInScene;
+
     public event Action Changed;
 
     /// <summary>Z of the backdrop face (lights and models stay in front of it).</summary>
@@ -73,13 +77,16 @@ public class StudioRoom : MonoBehaviour
     float modelHomeZ = -0.68f;
     static Texture2D[] backdropTex, floorTex;
 
-    void Awake()
+    void Awake() => Build();
+
+    /// <summary>Builds the floor and backdrop, or takes over the ones saved in the scene.</summary>
+    public void Build()
     {
         Instance = this;
         FindSceneObjects();
         var models = FindAnyObjectByType<StudioModelManager>();
         if (models != null && models.sourceModel != null) modelHomeZ = models.sourceModel.transform.position.z;
-        if (oldBackdrop != null)
+        if (oldBackdrop != null && !savedInScene)
         {
             // Keep the composition of the original wall as the starting distance
             float face = oldBackdrop.transform.position.z + oldBackdrop.transform.lossyScale.z / 2f;
@@ -165,15 +172,7 @@ public class StudioRoom : MonoBehaviour
 
         if (floorMat != null)
         {
-            Color fc = floor switch
-            {
-                Floor.White => UITheme.Hex(0xE6E6E6),
-                Floor.Black => UITheme.Hex(0x161616),
-                Floor.Wood => UITheme.Hex(0xC29A6B),
-                Floor.Concrete => UITheme.Hex(0x9C9C98),
-                _ => UITheme.Hex(0xA6A6A6),
-            };
-            floorMat.SetColor("_BaseColor", fc);
+            floorMat.SetColor("_BaseColor", FloorColor(floor));
             floorMat.SetTexture("_BaseMap", FloorTexture(floor));
             floorMat.SetTextureScale("_BaseMap", floor == Floor.Wood ? new Vector2(floorSize / 2.4f, floorSize / 0.8f) : Vector2.one * (floorSize / 3f));
             floorMat.SetFloat("_Smoothness", floor == Floor.Wood ? 0.35f : floor == Floor.Black ? 0.4f : 0.15f);
@@ -190,6 +189,15 @@ public class StudioRoom : MonoBehaviour
 
         Changed?.Invoke();
     }
+
+    public static Color FloorColor(Floor f) => f switch
+    {
+        Floor.White => UITheme.Hex(0xE6E6E6),
+        Floor.Black => UITheme.Hex(0x161616),
+        Floor.Wood => UITheme.Hex(0xC29A6B),
+        Floor.Concrete => UITheme.Hex(0x9C9C98),
+        _ => UITheme.Hex(0xA6A6A6),
+    };
 
     // ------------------------------------------------------------ building
     void BuildFloor()
@@ -221,6 +229,18 @@ public class StudioRoom : MonoBehaviour
     void BuildBackdrop()
     {
         backdropMat = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "Backdrop (runtime)" };
+
+        var savedSweep = transform.Find("Backdrop_Sweep");
+        var savedWall = transform.Find("Backdrop_Wall");
+        if (savedSweep != null && savedWall != null)
+        {
+            sweep = savedSweep.gameObject;
+            wall = savedWall.gameObject;
+            sweepCollider = sweep.GetComponent<MeshCollider>();
+            sweep.GetComponent<Renderer>().sharedMaterial = backdropMat;
+            wall.GetComponent<Renderer>().sharedMaterial = backdropMat;
+            return;
+        }
 
         sweep = new GameObject("Backdrop_Sweep");
         sweep.transform.SetParent(transform, false);
@@ -277,11 +297,13 @@ public class StudioRoom : MonoBehaviour
     }
 
     // ------------------------------------------------------------ procedural textures (greyscale, tinted by colour)
-    static Texture2D BackdropTexture(Backdrop b)
+    public static Texture2D BackdropTexture(Backdrop b)
     {
         backdropTex ??= new Texture2D[BackdropNames.Length];
         int i = (int)b;
         if (b == Backdrop.SeamlessPaper) return Texture2D.whiteTexture;
+        var saved = StudioLibrary.BackdropTexture(b);
+        if (saved != null) return saved;
         if (backdropTex[i] != null) return backdropTex[i];
         backdropTex[i] = Generate(256, (x, y) =>
         {
@@ -319,11 +341,13 @@ public class StudioRoom : MonoBehaviour
         return backdropTex[i];
     }
 
-    static Texture2D FloorTexture(Floor f)
+    public static Texture2D FloorTexture(Floor f)
     {
         floorTex ??= new Texture2D[FloorNames.Length];
         int i = (int)f;
         if (f != Floor.Wood && f != Floor.Concrete) return Texture2D.whiteTexture;
+        var saved = StudioLibrary.FloorTexture(f);
+        if (saved != null) return saved;
         if (floorTex[i] != null) return floorTex[i];
         floorTex[i] = f == Floor.Wood
             ? Generate(256, (x, y) =>

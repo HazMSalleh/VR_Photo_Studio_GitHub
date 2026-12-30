@@ -47,6 +47,9 @@ public class StudioModelManager : MonoBehaviour
         Instance = this;
         if (sourceModel == null) return;
 
+        // The scene shows the starting pose; everything is measured from the rest pose
+        if (sourceModel.TryGetComponent(out PosePresetController poses)) poses.RestoreRestPose();
+
         // Copy the model before it is posed so new models start from the same rest pose
         template = Instantiate(sourceModel, sourceModel.transform.parent);
         template.SetActive(false);

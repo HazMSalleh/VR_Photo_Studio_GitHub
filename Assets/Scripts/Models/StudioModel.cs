@@ -79,7 +79,7 @@ public class StudioModel : MonoBehaviour
         if (manager.highlightMaterial != null)
         {
             ring.sharedMaterial = manager.highlightMaterial;
-            ring.material.SetColor("_BaseColor", manager.selectionColor);
+            if (Application.isPlaying) ring.material.SetColor("_BaseColor", manager.selectionColor);
         }
         ring.startColor = ring.endColor = manager.selectionColor;
         ring.enabled = false;

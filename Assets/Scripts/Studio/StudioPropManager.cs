@@ -4,6 +4,7 @@ using UnityEngine;
 
 // Studio accessories: add / remove / select, drag on the floor (while the Studio tab is open),
 // turn and recolour.
+[DefaultExecutionOrder(110)]
 public class StudioPropManager : MonoBehaviour
 {
     public static StudioPropManager Instance { get; private set; }

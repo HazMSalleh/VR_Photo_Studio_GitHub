@@ -10,7 +10,7 @@ using UnityEngine.UI;
 public class TopViewMap : MonoBehaviour
 {
     public Vector2 panelSize = new Vector2(400f, 224f);
-    const float HeaderHeight = 30f;
+    public const float HeaderHeight = 30f, CollapsedWidth = 150f;
     public float margin = 0.8f;
 
     WorkspaceExtrasUI owner;
@@ -31,33 +31,43 @@ public class TopViewMap : MonoBehaviour
     {
         owner = extras;
         var rt = (RectTransform)transform;
-        // Sits in the strip above the viewfinder, centred
-        UIKit.Place(rt, new Vector2(0.5f, 1f), new Vector2(0, -6), panelSize);
-        rt.pivot = new Vector2(0.5f, 1f);
-        var bg = gameObject.AddComponent<Image>();
-        bg.sprite = UITheme.Rounded; bg.type = Image.Type.Sliced;
-        bg.color = new Color(UITheme.Panel.r, UITheme.Panel.g, UITheme.Panel.b, 0.92f);
+        bool saved = TryGetComponent(out Image bg); // already in the scene: keep its layout
+        if (!saved)
+        {
+            // WorkspaceLayout moves it onto the viewfinder in Free Sandbox
+            UIKit.Place(rt, new Vector2(0.5f, 1f), new Vector2(0, -6), panelSize);
+            rt.pivot = new Vector2(0.5f, 1f);
+            bg = gameObject.AddComponent<Image>();
+            bg.sprite = UITheme.Rounded; bg.type = Image.Type.Sliced;
+            bg.color = new Color(UITheme.Panel.r, UITheme.Panel.g, UITheme.Panel.b, 0.92f);
+        }
+        else panelSize = rt.sizeDelta;
 
         header = UIKit.Rect("Header", rt);
-        header.anchorMin = new Vector2(0, 1); header.anchorMax = new Vector2(1, 1); header.pivot = new Vector2(0.5f, 1);
-        header.sizeDelta = new Vector2(0, HeaderHeight); header.anchoredPosition = Vector2.zero;
+        if (!saved)
+        {
+            header.anchorMin = new Vector2(0, 1); header.anchorMax = new Vector2(1, 1); header.pivot = new Vector2(0.5f, 1);
+            header.sizeDelta = new Vector2(0, HeaderHeight); header.anchoredPosition = Vector2.zero;
+        }
         var title = UIKit.Label(header, "TOP VIEW", 14, UITheme.TextDim, TextAlignmentOptions.MidlineLeft, true, "Txt_MapTitle");
         title.characterSpacing = 6;
         UIKit.Stretch(title.rectTransform, new Vector2(12, 0), new Vector2(-40, 0));
         var collapse = UIKit.Button(header, "–", ToggleCollapse, UITheme.ButtonStyle.Ghost, 26, 26, "Btn_MapCollapse", 18);
         var crt = (RectTransform)collapse.transform;
         UIKit.Place(crt, new Vector2(1, 0.5f), new Vector2(-6, 0), new Vector2(28, 26));
-        crt.pivot = new Vector2(1, 0.5f);
+        if (!saved) crt.pivot = new Vector2(1, 0.5f);
         collapseLabel = collapse.GetComponentInChildren<TextMeshProUGUI>();
 
         map = UIKit.Rect("Map", rt);
         UIKit.Stretch(map, new Vector2(8, 8), new Vector2(-8, -HeaderHeight - 2));
-        map.gameObject.AddComponent<RectMask2D>();
-        var mapBg = map.gameObject.AddComponent<Image>();
-        mapBg.color = new Color(0.05f, 0.055f, 0.06f, 0.9f);
+        SceneUI.Need<RectMask2D>(map.gameObject);
+        if (!saved) map.gameObject.AddComponent<Image>().color = new Color(0.05f, 0.055f, 0.06f, 0.9f);
 
         content = UIKit.Rect("Content", map);
         UIKit.Stretch(content);
+        // Icons follow the lights and models, so they are always drawn fresh
+        for (int i = content.childCount - 1; i >= 0; i--)
+            if (content.GetChild(i).name.StartsWith("Icon_")) DestroyImmediate(content.GetChild(i).gameObject);
 
         floorRect = UIKit.Box("Floor", content, new Color(0.2f, 0.21f, 0.23f, 1f), false);
         floorRect.raycastTarget = false;
@@ -78,8 +88,17 @@ public class TopViewMap : MonoBehaviour
     {
         collapsed = !collapsed;
         map.gameObject.SetActive(!collapsed);
-        ((RectTransform)transform).sizeDelta = collapsed ? new Vector2(150, HeaderHeight) : panelSize;
+        SetSize(panelSize);
         collapseLabel.text = collapsed ? "+" : "–";
+    }
+
+    public bool Collapsed => collapsed;
+
+    /// <summary>Size of the open map (folded, only the title bar shows).</summary>
+    public void SetSize(Vector2 size)
+    {
+        panelSize = size;
+        ((RectTransform)transform).sizeDelta = collapsed ? new Vector2(CollapsedWidth, HeaderHeight) : panelSize;
     }
 
     // ------------------------------------------------------------ world <-> map
@@ -273,148 +292,4 @@ public class TopViewMap : MonoBehaviour
             cam.SetView(pos, cam.transform.rotation);
         }
     }
-}
-
-// One icon on the top view map.
-public class MapIcon : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IDragHandler, IBeginDragHandler, IPointerEnterHandler, IPointerExitHandler
-{
-    public enum Shape { Circle, Square, Camera }
-
-    TopViewMap map;
-    Object target;
-    Shape shape;
-    Image body, arrow, ring, fovLeft, fovRight;
-    TextMeshProUGUI label;
-    Color baseColor;
-    Vector3 grabOffset;
-    bool hovered;
-    public static bool Dragging { get; private set; }
-
-    public void Init(TopViewMap owner, Object t, Shape s, Color color)
-    {
-        map = owner;
-        target = t;
-        shape = s;
-        baseColor = color;
-        var rt = (RectTransform)transform;
-        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
-
-        if (s == Shape.Camera)
-        {
-            fovLeft = Line("FovL");
-            fovRight = Line("FovR");
-        }
-
-        ring = UIKit.Box("Ring", rt, UITheme.Accent, false);
-        ring.sprite = UITheme.Ring;
-        ring.raycastTarget = false;
-        UIKit.Stretch(ring.rectTransform, new Vector2(-7, -7), new Vector2(7, 7));
-
-        body = UIKit.Box("Body", rt, color, false);
-        body.sprite = s == Shape.Circle ? UITheme.Circle : s == Shape.Camera ? UITheme.Triangle : UITheme.Rounded;
-        if (s == Shape.Square) body.type = Image.Type.Sliced;
-        UIKit.Stretch(body.rectTransform);
-
-        if (s != Shape.Camera)
-        {
-            arrow = UIKit.Box("Direction", rt, Color.white, false);
-            arrow.sprite = UITheme.Triangle;
-            arrow.raycastTarget = false;
-        }
-
-        label = UIKit.Label(rt, "", 12, UITheme.Text, TextAlignmentOptions.Top, false, "Name");
-        label.textWrappingMode = TextWrappingModes.NoWrap;
-        label.overflowMode = TextOverflowModes.Overflow;
-        var lrt = label.rectTransform;
-        lrt.anchorMin = lrt.anchorMax = new Vector2(0.5f, 0f);
-        lrt.pivot = new Vector2(0.5f, 1f);
-        lrt.sizeDelta = new Vector2(120, 16);
-        lrt.anchoredPosition = new Vector2(0, -2);
-    }
-
-    Image Line(string n)
-    {
-        var img = UIKit.Box(n, transform, new Color(1f, 1f, 1f, 0.35f), false);
-        img.raycastTarget = false;
-        var rt = img.rectTransform;
-        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-        rt.pivot = new Vector2(0.5f, 0f);
-        return img;
-    }
-
-    /// <summary>Faded when the object is outside the map and the icon only shows its direction.</summary>
-    public void SetOffMap(bool off)
-    {
-        var c = body.color; c.a = off ? 0.55f : 1f; body.color = c;
-    }
-
-    public void SetSize(float px) => ((RectTransform)transform).sizeDelta = new Vector2(px, px);
-
-    public void SetTint(Color c)
-    {
-        c.a = 1f;
-        // Keep icons readable: lights never get darker than half brightness
-        Color.RGBToHSV(c, out float h, out float s, out float v);
-        body.color = shape == Shape.Square ? c : Color.HSVToRGB(h, Mathf.Min(s, 0.75f), Mathf.Max(v, 0.6f));
-    }
-
-    /// <summary>Position, facing direction (world), name and selection.</summary>
-    public void Set(Vector2 pos, Vector3 worldDir, string name, bool selected, bool showArrow = true)
-    {
-        var rt = (RectTransform)transform;
-        rt.anchoredPosition = pos;
-        Vector2 d = new Vector2(-worldDir.x, -worldDir.z);
-        float angle = d.sqrMagnitude > 1e-4f ? Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg - 90f : 0f;
-
-        if (shape == Shape.Camera) body.rectTransform.localRotation = Quaternion.Euler(0, 0, angle);
-        if (arrow != null)
-        {
-            arrow.gameObject.SetActive(showArrow);
-            float r = rt.sizeDelta.x / 2f + 5f;
-            var art = arrow.rectTransform;
-            art.anchorMin = art.anchorMax = art.pivot = new Vector2(0.5f, 0.5f);
-            art.sizeDelta = new Vector2(10, 9);
-            art.localRotation = Quaternion.Euler(0, 0, angle);
-            art.anchoredPosition = Quaternion.Euler(0, 0, angle) * Vector2.up * r;
-        }
-        ring.enabled = selected;
-        label.text = name;
-        // Names only for the selected or hovered icon, so close icons do not cover each other
-        label.enabled = shape != Shape.Camera && (selected || hovered);
-        if (selected) transform.SetAsLastSibling();
-    }
-
-    public void SetFov(float horizontalFovDeg, float lengthPx)
-    {
-        if (fovLeft == null) return;
-        float baseAngle = body.rectTransform.localEulerAngles.z;
-        foreach (var (img, sign) in new[] { (fovLeft, 1f), (fovRight, -1f) })
-        {
-            img.rectTransform.sizeDelta = new Vector2(1.5f, lengthPx);
-            img.rectTransform.anchoredPosition = Vector2.zero;
-            img.rectTransform.localRotation = Quaternion.Euler(0, 0, baseAngle + sign * horizontalFovDeg / 2f);
-        }
-    }
-
-    public void OnPointerDown(PointerEventData e)
-    {
-        map.OnIconPressed(target);
-        Dragging = true;
-        Vector3 objWorld = WorldOfTarget();
-        grabOffset = map.ScreenToWorld(e.position, e.pressEventCamera, out var w) ? objWorld - w : Vector3.zero;
-        grabOffset.y = 0f;
-    }
-
-    public void OnBeginDrag(PointerEventData e) { }
-    public void OnPointerUp(PointerEventData e) => Dragging = false;
-    public void OnPointerEnter(PointerEventData e) { hovered = true; transform.SetAsLastSibling(); }
-    public void OnPointerExit(PointerEventData e) => hovered = false;
-    void OnDisable() { if (hovered) hovered = false; }
-
-    public void OnDrag(PointerEventData e)
-    {
-        if (map.ScreenToWorld(e.position, e.pressEventCamera, out var w)) map.OnIconDragged(target, w + grabOffset);
-    }
-
-    Vector3 WorldOfTarget() => target is Component c ? c.transform.position : Vector3.zero;
 }

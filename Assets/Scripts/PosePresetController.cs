@@ -38,8 +38,33 @@ public class PosePresetController : MonoBehaviour
 
     static Dictionary<string, int> muscleIndex;
 
+    // The scene shows the model in its starting pose. The poses are worked out from the rest pose,
+    // so the bones of the rest pose are saved here and put back when the scene starts.
+    [SerializeField, HideInInspector] Transform[] restBones;
+    [SerializeField, HideInInspector] Vector3[] restPositions;
+    [SerializeField, HideInInspector] Quaternion[] restRotations;
+
+    public void SaveRestPose()
+    {
+        if (restBones != null && restBones.Length > 0) { RestoreRestPose(); return; }
+        var bones = new List<Transform>();
+        foreach (var t in GetComponentsInChildren<Transform>(true)) if (t != transform) bones.Add(t);
+        restBones = bones.ToArray();
+        restPositions = new Vector3[restBones.Length];
+        restRotations = new Quaternion[restBones.Length];
+        for (int i = 0; i < restBones.Length; i++) restBones[i].GetLocalPositionAndRotation(out restPositions[i], out restRotations[i]);
+    }
+
+    public void RestoreRestPose()
+    {
+        if (restBones == null) return;
+        for (int i = 0; i < restBones.Length; i++)
+            if (restBones[i] != null) restBones[i].SetLocalPositionAndRotation(restPositions[i], restRotations[i]);
+    }
+
     void Awake()
     {
+        RestoreRestPose();
         var animator = GetComponent<Animator>();
         if (animator.avatar == null || !animator.avatar.isHuman)
         {

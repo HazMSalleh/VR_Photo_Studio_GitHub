@@ -6,6 +6,7 @@ using UnityEngine;
 // Undo / redo for the whole studio. Instead of every control reporting its changes, the studio
 // is snapshotted a few times a second; when the snapshot has changed and the mouse is released,
 // the old one goes on the undo stack. Cmd/Ctrl+Z undoes, Cmd/Ctrl+Shift+Z (or Ctrl+Y) redoes.
+[DefaultExecutionOrder(120)]
 public class StudioHistory : MonoBehaviour
 {
     public static StudioHistory Instance { get; private set; }

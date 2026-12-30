@@ -13,6 +13,7 @@ public class Phase5Verify : MonoBehaviour
 {
     string folder;
     bool faceMode;
+    string part = "all"; // "-p5part sandbox" or "-p5part learning": only that half, so both can run at once
     readonly List<string> report = new List<string>();
     int errors;
 
@@ -27,6 +28,8 @@ public class Phase5Verify : MonoBehaviour
         DontDestroyOnLoad(go);
         var v = go.AddComponent<Phase5Verify>();
         v.faceMode = f >= 0;
+        int p = System.Array.IndexOf(args, "-p5part");
+        if (p >= 0 && p + 1 < args.Length) v.part = args[p + 1];
         v.folder = args[v.faceMode ? f + 1 : i + 1];
     }
 
@@ -44,6 +47,9 @@ public class Phase5Verify : MonoBehaviour
         // The tour is tested on purpose below; it must not pop up by itself in the other checks
         PlayerPrefs.SetInt("VRPhotoStudio.TourSeen.Sandbox", 1);
         PlayerPrefs.SetInt("VRPhotoStudio.TourSeen.Learning", 1);
+        foreach (var mode in new[] { "Sandbox", "Learning" })
+            foreach (var n in new[] { "Left", "Right", "Pad", "MapW", "MapH" })
+                PlayerPrefs.DeleteKey($"VRPhotoStudio.Layout.{mode}.{n}");
     }
 
     void Start() => StartCoroutine(faceMode ? FaceTest() : Run());
@@ -121,6 +127,105 @@ public class Phase5Verify : MonoBehaviour
 
     void Check(string what, bool ok) => report.Add((ok ? "PASS " : "FAIL ") + what);
 
+    // Drags a panel grip through the event system's own handlers, in canvas units
+    static void DragGrip(string name, Vector2 by)
+    {
+        var h = Find<ResizeHandle>(name);
+        if (h == null || !h.gameObject.activeInHierarchy) { Debug.LogError("Phase5Verify: grip not found " + name); return; }
+        var p = (Vector2)h.transform.TransformPoint(((RectTransform)h.transform).rect.center);
+        var e = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current) { position = p, pressPosition = p, dragging = true };
+        // The grip must be what the mouse hits there, not a panel on top of it
+        var hits = new List<UnityEngine.EventSystems.RaycastResult>();
+        UnityEngine.EventSystems.EventSystem.current.RaycastAll(e, hits);
+        if (hits.Count == 0 || hits[0].gameObject != h.gameObject)
+            Debug.LogError($"Phase5Verify: grip {name} is covered by {(hits.Count > 0 ? hits[0].gameObject.name : "nothing")}");
+        h.OnBeginDrag(e);
+        e.position = p + by * h.GetComponentInParent<Canvas>().rootCanvas.scaleFactor;
+        h.OnDrag(e);
+        h.OnEndDrag(e);
+    }
+
+    static Rect ScreenRect(string name)
+    {
+        var c = new Vector3[4];
+        Find<RectTransform>(name).GetWorldCorners(c);
+        return Rect.MinMaxRect(c[0].x, c[0].y, c[2].x, c[2].y);
+    }
+
+    void CheckNoOverlap(string tag, params string[] names)
+    {
+        for (int i = 0; i < names.Length; i++)
+            for (int j = i + 1; j < names.Length; j++)
+                Check($"{tag}: {names[i]} and {names[j]} do not overlap", !ScreenRect(names[i]).Overlaps(ScreenRect(names[j])));
+    }
+
+    // Resizes every panel, checks that nothing overlaps, and puts the sizes back
+    IEnumerator Resizing(string tag, bool learning)
+    {
+        var layout = FindAnyObjectByType<WorkspaceLayout>();
+        var panels = learning
+            ? new[] { "Panel_LeftSidebar", "RawImage", "Panel_RightSidebar", "TopViewMap" }
+            : new[] { "RawImage", "Panel_RightSidebar" };
+        var onView = learning ? new[] { "ToolBar", "UndoBar" } : new[] { "ToolBar", "UndoBar", "TopViewMap" };
+        Check($"{tag}: left panel {(learning ? "shown" : "hidden")}", (GameObject.Find("Panel_LeftSidebar") != null) == learning);
+        var v0 = ScreenRect("RawImage");
+        report.Add($"{tag}: viewfinder {v0.width:0} x {v0.height:0}");
+        CheckNoOverlap(tag + " normal", panels);
+        CheckNoOverlap(tag + " normal", onView);
+
+        float s = FindAnyObjectByType<Canvas>().rootCanvas.scaleFactor;
+        float r0 = ScreenRect("Panel_RightSidebar").width / s;
+        DragGrip("Resize_Right", new Vector2(-150, 0));
+        if (learning) DragGrip("Resize_Left", new Vector2(120, 0));
+        DragGrip("Resize_Map", new Vector2(learning ? 60 : -120, -90));
+        DragGrip("Resize_Camera", new Vector2(50, 0));
+        yield return null; yield return null;
+        Check($"{tag}: sidebar wider ({r0:0} -> {ScreenRect("Panel_RightSidebar").width / s:0})", ScreenRect("Panel_RightSidebar").width / s > r0 + 100f);
+        CheckNoOverlap(tag + " big", panels);
+        CheckNoOverlap(tag + " big", onView);
+        var meter = Find<TMPro.TextMeshProUGUI>("Txt_ExposureMeter");
+        Check($"{tag} big: Capture is clear of the exposure text", ScreenRect("Txt_ExposureMeter").xMin + meter.preferredWidth * s <= ScreenRect("Btn_Capture").xMin
+              && ScreenRect("Btn_Capture").xMax <= ScreenRect("Panel_RightSidebar").xMin);
+        var tabs = FindAnyObjectByType<SidebarTabs>();
+        tabs.Show(2);
+        yield return Shot($"resize_{tag}_big");
+
+        DragGrip("Resize_Right", new Vector2(2000, 0));
+        if (learning) DragGrip("Resize_Left", new Vector2(-2000, 0));
+        DragGrip("Resize_Map", new Vector2(learning ? -2000 : 2000, 2000));
+        DragGrip("Resize_Camera", new Vector2(-2000, 0));
+        yield return null; yield return null;
+        CheckNoOverlap(tag + " small", panels);
+        CheckNoOverlap(tag + " small", onView);
+        for (int i = 0; i < 4; i++) { tabs.Show(i); yield return Shot($"resize_{tag}_small_tab{i}"); }
+
+        DragGrip("Resize_Map", new Vector2(learning ? 2000 : -2000, -2000));
+        DragGrip("Resize_Camera", new Vector2(2000, 0));
+        yield return null; yield return null;
+        CheckNoOverlap(tag + " huge", panels);
+        CheckNoOverlap(tag + " huge", onView);
+        yield return Shot($"resize_{tag}_huge");
+
+        // The sizes come back when the workspace is opened again
+        var kept = ScreenRect("TopViewMap");
+        yield return Load("Scene3_4_5_Workspace", learning ? "Tutorial" : "Sandbox");
+        var again = ScreenRect("TopViewMap");
+        Check($"{tag}: sizes remembered ({kept.width:0} x {kept.height:0} -> {again.width:0} x {again.height:0})",
+              Mathf.Abs(again.width - kept.width) < 2f && Mathf.Abs(again.height - kept.height) < 2f);
+        layout = FindAnyObjectByType<WorkspaceLayout>();
+        tabs = FindAnyObjectByType<SidebarTabs>();
+
+        layout.ResetSizes();
+        tabs.Show(0);
+        yield return null; yield return null;
+        Check($"{tag}: normal size back", Mathf.Abs(ScreenRect("RawImage").width - v0.width) < 1f);
+        Click("Btn_MapCollapse");
+        yield return null; yield return null;
+        yield return Shot($"resize_{tag}_mapfolded");
+        Click("Btn_MapCollapse");
+        yield return null;
+    }
+
     IEnumerator Load(string scene, string mode = null)
     {
         if (mode != null) StudioSession.SetMode(mode);
@@ -142,6 +247,15 @@ public class Phase5Verify : MonoBehaviour
         Directory.CreateDirectory(folder);
         yield return new WaitForSeconds(1.5f);
         report.Add($"screen {Screen.width}x{Screen.height}");
+        if (part != "learning") yield return RunSandbox();
+        if (part != "sandbox") yield return RunLearning();
+        report.Add($"errors logged: {errors}");
+        File.WriteAllLines(Path.Combine(folder, "report.txt"), report);
+        Application.Quit();
+    }
+
+    IEnumerator RunSandbox()
+    {
         yield return Shot("01_home");
         yield return Load("Scene2_ModeSelection");
         yield return Shot("02_mode");
@@ -151,7 +265,8 @@ public class Phase5Verify : MonoBehaviour
         // ---------------- Sandbox
         yield return Load("Scene3_4_5_Workspace", "Sandbox");
         yield return Shot("03_sandbox_camera");
-        yield return Tour("sandbox", new[] { 2, 3, 5, 7 });
+        yield return Resizing("sandbox", false);
+        yield return Tour("sandbox", new[] { 2, 3, 5, 7, 15 });
         {
             // Drone controls: pad forward, roll, level, look at model
             var c = FindAnyObjectByType<CameraParameterController>();
@@ -263,10 +378,14 @@ public class Phase5Verify : MonoBehaviour
         tabs.Show(1);
         yield return Shot("10_after_undo_reset");
 
-        // ---------------- Learning Mode
+    }
+
+    IEnumerator RunLearning()
+    {
         yield return Load("Scene3_4_5_Workspace", "Tutorial");
         yield return Shot("12_learning_picker");
-        yield return Tour("learning", new[] { 1, 4, 6, 7 });
+        yield return Resizing("learning", true);
+        yield return Tour("learning", new[] { 1, 4, 6, 7, 11 });
         FindAnyObjectByType<TutorialPanelUI>().lessonDropdown.value = 1; // Learning Module menu
         yield return new WaitForSeconds(0.8f);
         var tm = TutorialManager.Instance;
@@ -276,6 +395,11 @@ public class Phase5Verify : MonoBehaviour
         tm.NextStep(); tm.NextStep();
         yield return new WaitForSeconds(0.8f);
         yield return Shot("14_lesson_move_diagram");
+        DragGrip("Resize_Left", new Vector2(-2000, 0));
+        yield return Shot("14b_lesson_narrow");
+        DragGrip("Resize_Left", new Vector2(2000, 0));
+        yield return Shot("14c_lesson_wide");
+        FindAnyObjectByType<WorkspaceLayout>().ResetSizes();
         tm.NextStep();
         yield return new WaitForSeconds(0.8f);
         yield return Shot("15_lesson_height");
@@ -286,9 +410,5 @@ public class Phase5Verify : MonoBehaviour
 
         yield return Load("Scene6_7_PreviewEvaluation");
         yield return Shot("17_preview_scene");
-
-        report.Add($"errors logged: {errors}");
-        File.WriteAllLines(Path.Combine(folder, "report.txt"), report);
-        Application.Quit();
     }
 }

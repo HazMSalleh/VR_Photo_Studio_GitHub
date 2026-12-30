@@ -1,7 +1,8 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// A studio accessory (stool, chair, table, flowers...). Built from primitives at runtime.
+// A studio accessory (stool, chair, table, flowers...). Copied from the
+// StudioLibrary in the scene (or built from primitives when there is none).
 public class StudioProp : MonoBehaviour
 {
     public enum Kind { Stool, Chair, Table, Bench, AppleBox, Plinth, FlowerVase, Plant }
@@ -38,8 +39,7 @@ public class StudioProp : MonoBehaviour
     public void Init(StudioPropManager owner)
     {
         manager = owner;
-        mainMat = NewMat(color, 0.25f);
-        Build();
+        BuildParts();
         FitCollider();
         BuildRing();
         Apply();
@@ -57,6 +57,24 @@ public class StudioProp : MonoBehaviour
     }
 
     // ------------------------------------------------------------ building
+    static readonly float[] Radii = { 0.3f, 0.35f, 0.7f, 0.75f, 0.3f, 0.32f, 0.2f, 0.35f }; // one per Kind
+
+    public void BuildParts()
+    {
+        mainMat = NewMat(color, 0.25f);
+        Radius = Radii[(int)kind];
+        var original = StudioLibrary.Accessory(kind);
+        if (original == null) { Build(); return; }
+        foreach (Transform part in original)
+        {
+            var copy = Instantiate(part, transform);
+            copy.name = part.name;
+            if (part.name != "Main" || !copy.TryGetComponent(out Renderer r)) continue;
+            r.sharedMaterial = mainMat; // the colour chosen in the Studio tab
+            mainRenderers.Add(r);
+        }
+    }
+
     void Build()
     {
         Material wood = NewMat(UITheme.Hex(0x6B4A33), 0.2f);
@@ -71,35 +89,29 @@ public class StudioProp : MonoBehaviour
                 Main(PrimitiveType.Cylinder, new Vector3(0, 0.72f, 0), new Vector3(0.38f, 0.03f, 0.38f));
                 for (int i = 0; i < 3; i++) Leg(i * 120f, 0.15f, 0.72f, metal, 0.03f);
                 Part(PrimitiveType.Cylinder, new Vector3(0, 0.3f, 0), new Vector3(0.3f, 0.01f, 0.3f), metal);
-                Radius = 0.3f;
                 break;
             case Kind.Chair:
                 Main(PrimitiveType.Cube, new Vector3(0, 0.46f, 0), new Vector3(0.46f, 0.05f, 0.44f));
                 Main(PrimitiveType.Cube, new Vector3(0, 0.75f, -0.2f), new Vector3(0.46f, 0.5f, 0.04f));
                 foreach (var p in new[] { new Vector2(-0.2f, -0.19f), new Vector2(0.2f, -0.19f), new Vector2(-0.2f, 0.19f), new Vector2(0.2f, 0.19f) })
                     Part(PrimitiveType.Cube, new Vector3(p.x, 0.22f, p.y), new Vector3(0.04f, 0.44f, 0.04f), wood);
-                Radius = 0.35f;
                 break;
             case Kind.Table:
                 Main(PrimitiveType.Cube, new Vector3(0, 0.74f, 0), new Vector3(1.2f, 0.05f, 0.7f));
                 foreach (var p in new[] { new Vector2(-0.54f, -0.29f), new Vector2(0.54f, -0.29f), new Vector2(-0.54f, 0.29f), new Vector2(0.54f, 0.29f) })
                     Part(PrimitiveType.Cube, new Vector3(p.x, 0.36f, p.y), new Vector3(0.05f, 0.72f, 0.05f), wood);
-                Radius = 0.7f;
                 break;
             case Kind.Bench:
                 Main(PrimitiveType.Cube, new Vector3(0, 0.44f, 0), new Vector3(1.4f, 0.08f, 0.4f));
                 foreach (float x in new[] { -0.6f, 0.6f })
                     Part(PrimitiveType.Cube, new Vector3(x, 0.2f, 0), new Vector3(0.06f, 0.4f, 0.36f), metal);
-                Radius = 0.75f;
                 break;
             case Kind.AppleBox:
                 Main(PrimitiveType.Cube, new Vector3(0, 0.1f, 0), new Vector3(0.5f, 0.2f, 0.3f));
                 Part(PrimitiveType.Cube, new Vector3(0, 0.1f, 0.151f), new Vector3(0.18f, 0.05f, 0.002f), metal);
-                Radius = 0.3f;
                 break;
             case Kind.Plinth:
                 Main(PrimitiveType.Cube, new Vector3(0, 0.5f, 0), new Vector3(0.45f, 1.0f, 0.45f));
-                Radius = 0.32f;
                 break;
             case Kind.FlowerVase:
             {
@@ -119,7 +131,6 @@ public class StudioProp : MonoBehaviour
                     var m = NewMat(petals[i % petals.Length], 0.3f);
                     Part(PrimitiveType.Sphere, top, Vector3.one * 0.075f, m);
                 }
-                Radius = 0.2f;
                 break;
             }
             case Kind.Plant:
@@ -134,7 +145,6 @@ public class StudioProp : MonoBehaviour
                     float y = 0.85f + (i == 0 ? 0.25f : 0.1f * (float)rng2.NextDouble());
                     Part(PrimitiveType.Sphere, new Vector3(Mathf.Cos(a) * r, y, Mathf.Sin(a) * r), Vector3.one * (0.32f + 0.08f * (float)rng2.NextDouble()), leaf);
                 }
-                Radius = 0.35f;
                 break;
         }
     }
@@ -142,6 +152,7 @@ public class StudioProp : MonoBehaviour
     Transform Main(PrimitiveType type, Vector3 pos, Vector3 scale)
     {
         var t = Part(type, pos, scale, mainMat);
+        t.name = "Main";
         mainRenderers.Add(t.GetComponent<Renderer>());
         return t;
     }
@@ -160,7 +171,7 @@ public class StudioProp : MonoBehaviour
     {
         var go = GameObject.CreatePrimitive(type);
         var c = go.GetComponent<Collider>();
-        if (c != null) Destroy(c);
+        if (c != null) StudioLight.SafeDestroy(c);
         go.transform.SetParent(transform, false);
         go.transform.localPosition = localPos;
         go.transform.localScale = scale;

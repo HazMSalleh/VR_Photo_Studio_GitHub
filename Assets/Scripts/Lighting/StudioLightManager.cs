@@ -92,12 +92,26 @@ public class StudioLightManager : MonoBehaviour
     void Start()
     {
         SetRoomLight(roomLightLevel);
+        AdoptSceneLights();
         if (createDefaultKeyLight && Lights.Count == 0)
         {
             var key = AddLight();
             key.role = "Key";
             Select(key);
         }
+    }
+
+    // Lights placed in the scene (children of this object) start with the settings in their Inspector
+    void AdoptSceneLights()
+    {
+        foreach (var l in GetComponentsInChildren<StudioLight>())
+        {
+            if (Lights.Contains(l)) continue;
+            Lights.Add(l);
+            if (l.kind == StudioLight.Kind.Light) lightCounter++; else reflectorCounter++;
+            l.Init(this);
+        }
+        if (Selected == null && Lights.Count > 0) Select(Lights[0]);
     }
 
     void OnDestroy()

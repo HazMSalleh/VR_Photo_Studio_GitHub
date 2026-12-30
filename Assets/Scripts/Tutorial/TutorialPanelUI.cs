@@ -47,6 +47,10 @@ public class TutorialPanelUI : MonoBehaviour
         if (instructionText != null)
         {
             instructionText.fontStyle = FontStyles.Normal; // bold is kept for headings in the text
+            // The panel can be made narrower: long steps then use smaller text instead of running into the picture
+            instructionText.fontSizeMax = instructionText.fontSize;
+            instructionText.fontSizeMin = 13f;
+            instructionText.enableAutoSizing = true;
             var r = instructionText.rectTransform;
             r.offsetMin = new Vector2(r.offsetMin.x, controlsHeight + 24f);
         }

@@ -118,6 +118,21 @@ public class CameraParameterController : MonoBehaviour
         Cursor.lockState = CursorLockMode.None;
     }
 
+#if UNITY_EDITOR
+    /// <summary>Shows the starting settings on the sliders and read-outs while editing the scene.</summary>
+    public void ShowStartSettings()
+    {
+        SetupSlider(focalLengthSlider, 24f, 200f, false, DefaultFocalLength, UpdateFocalLength);
+        SetupSlider(apertureSlider, 0, ApertureStops.Length - 1, true, System.Array.IndexOf(ApertureStops, RefAperture), UpdateAperture);
+        SetupSlider(shutterSlider, 0, ShutterStops.Length - 1, true, System.Array.IndexOf(ShutterStops, RefShutter), UpdateShutter);
+        SetupSlider(isoSlider, 0, IsoStops.Length - 1, true, System.Array.IndexOf(IsoStops, RefIso), UpdateISO);
+        SetupSlider(focusSlider, 0.5f, 20f, false, FocusDistance, UpdateFocus);
+        SetupSlider(whiteBalanceSlider, 25f, 100f, true, WhiteBalanceKelvin / 100f, UpdateWhiteBalance);
+        FocusOnModel();
+        RefreshAll();
+    }
+#endif
+
     void SetupSlider(Slider slider, float min, float max, bool whole, float value, UnityEngine.Events.UnityAction<float> onChange)
     {
         if (slider == null) return;
